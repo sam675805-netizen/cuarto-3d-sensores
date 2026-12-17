@@ -282,9 +282,34 @@ async function comprobarAR() {
       "Chrome respondió que no puede abrir una sesión de realidad aumentada. Suele faltar «Google Play Services para AR» (ARCore) o el teléfono no está en la lista de compatibles. No lo estoy simulando: sin AR no hay plano 3D.", "sin-sesion");
     return false;
   }
-  estado.ar = "disponible";
-  chip("#chipAR", "ok", "disponible");
+  // isSessionSupported solo dice que "podría"; hay teléfonos que lo dicen y luego rechazan la sesión.
+  estado.ar = "por-comprobar";
+  chip("#chipAR", "warn", "por comprobar");
   return true;
+}
+
+function motivoAR(e) {
+  const n = (e && e.name) || "";
+  const m = (e && e.message) || String(e || "");
+  if (n === "NotSupportedError" || /session configuration is not supported/i.test(m))
+    return "Tu teléfono tiene WebXR, pero no puede abrir realidad aumentada. Casi siempre falta «Google Play Services para AR» (ARCore), está desactualizado, o el teléfono no está en la lista de compatibles. Sin eso no hay plano 3D.";
+  if (n === "NotAllowedError")
+    return "El navegador no dejó abrir la sesión de AR (permiso denegado o hizo falta tocar otra vez).";
+  if (n === "InvalidStateError")
+    return "Ya hay otra sesión de AR abierta en este navegador. Ciérrala y vuelve a intentar.";
+  return "El navegador rechazó la sesión: " + m;
+}
+
+function falloAR(e) {
+  estado.ar = "error";
+  chip("#chipAR", "err", "no abrió");
+  aviso("err", "No pude abrir AR en este teléfono", motivoAR(e), "ar-error");
+  const btn = $("#btnAR");
+  btn.disabled = false;
+  btn.textContent = "Reintentar modo AR";
+  $("#secCamara").classList.remove("oculto");
+  iniciarCamara();
+  try { sessionStorage.setItem("arFallo", "1"); } catch (err) {}
 }
 
 /* ---------------- 2. Sesión AR: hit-test y puntos en el piso ---------------- */
@@ -335,20 +360,18 @@ async function entrarAR() {
   btn.disabled = true;
   btn.textContent = "Abriendo la cámara…";
   try {
-    let s;
-    try {
-      s = await navigator.xr.requestSession("immersive-ar", {
-        requiredFeatures: ["hit-test", "dom-overlay"],
-        optionalFeatures: ["local-floor"],
-        domOverlay: { root: overlay }
-      });
-    } catch (e1) {
-      // Algunos navegadores dan hit-test pero no capa de HTML encima.
-      s = await navigator.xr.requestSession("immersive-ar", { requiredFeatures: ["hit-test"] });
-      aviso("warn", "AR sin botones encima",
-        "Esta sesión de AR no deja dibujar la interfaz sobre la cámara: para marcar puntos toca la pantalla y sal con el botón de atrás.", "sin-dom");
+    let s = null, primerError = null;
+    const intentos = [
+      { requiredFeatures: ["hit-test", "dom-overlay"], optionalFeatures: ["local-floor"], domOverlay: { root: overlay } },
+      { requiredFeatures: ["hit-test"] }
+    ];
+    for (let i = 0; i < intentos.length && !s; i++) {
+      try { s = await navigator.xr.requestSession("immersive-ar", intentos[i]); }
+      catch (e) { if (!primerError) primerError = e; }
     }
+    if (!s) { falloAR(primerError); return; }
     sesion = s;
+    chip("#chipAR", "ok", "AR funcionando");
     sesion.addEventListener("end", terminarAR);
 
     refViewer = await sesion.requestReferenceSpace("viewer");
@@ -368,12 +391,7 @@ async function entrarAR() {
     sesion.requestAnimationFrame(cuadro);
     estado.ar = "en-sesion";
   } catch (e) {
-    estado.ar = "error";
-    chip("#chipAR", "err", "no abrió");
-    aviso("err", "No pude abrir la sesión de AR",
-      "El navegador rechazó la sesión: " + (e && e.message ? e.message : e) + ". Revisa que «Google Play Services para AR» esté instalado y actualizado.", "ar-error");
-    btn.disabled = false;
-    btn.textContent = "Reintentar modo AR";
+    falloAR(e);
   }
 }
 
@@ -821,11 +839,23 @@ $("#btnMano").addEventListener("click", activarMano);
 
 /* ---------------- arranque ---------------- */
 (async () => {
+  let falloPrevio = false;
+  try { falloPrevio = sessionStorage.getItem("arFallo") === "1"; } catch (e) {}
   const hayAR = await comprobarAR();
-  if (hayAR) {
+  if (hayAR && !falloPrevio) {
     $("#secCamara").classList.add("oculto");
     $("#btnAR").disabled = false;
-    aviso("ok", "AR disponible", "Este navegador puede abrir la cámara en modo AR. Entra y marca las esquinas del cuarto.", "ar-ok");
+    $("#btnAR").textContent = "Probar AR";
+    aviso("info", "Hay que probarlo",
+      "El navegador dice que puede AR, pero eso no siempre es cierto. Toca «Probar AR»: si no abre, te digo exactamente qué falta en tu teléfono.", "ar-probar");
+  } else if (hayAR && falloPrevio) {
+    $("#btnAR").disabled = false;
+    $("#btnAR").textContent = "Reintentar modo AR";
+    chip("#chipAR", "err", "no abrió antes");
+    $("#secCamara").classList.remove("oculto");
+    iniciarCamara();
+    aviso("warn", "La última vez AR no abrió aquí",
+      "En este teléfono ya falló una vez. Abajo está la cámara normal con los sensores. Si quieres volver a probar, toca «Reintentar modo AR».", "ar-previo");
   } else {
     $("#btnAR").disabled = true;
     $("#secCamara").classList.remove("oculto");
