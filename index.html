@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06070b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Cuarto 3D y sensores</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2306070b'/%3E%3Cpath d='M12 44 L32 54 L52 44 L32 34 Z' fill='none' stroke='%234dd6ff' stroke-width='4'/%3E%3Cpath d='M12 44 V24 L32 14 L52 24 V44' fill='none' stroke='%237c5cff' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#06070b; --card:#12141c; --card2:#171a24; --line:#272c3b;
+    --txt:#eef1f8; --dim:#9aa3b8; --acc:#4dd6ff; --acc2:#7c5cff;
+    --ok:#4ade80; --warn:#fbbf24; --err:#fb7185;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0; background:var(--bg); color:var(--txt);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    font-size:19px; line-height:1.35; overscroll-behavior:none}
+  body{padding:14px 14px 40px; padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+  h1{font-size:26px; line-height:1.15; margin:4px 0 6px; letter-spacing:-.3px}
+  .sub{color:var(--dim); font-size:15px; margin:0 0 14px}
+  h2{font-size:20px; margin:24px 0 10px}
+  .oculto{display:none !important}
+
+  #avisos{display:flex; flex-direction:column; gap:8px; margin-bottom:12px}
+  .aviso{border-radius:14px; padding:12px 14px; font-size:16px; border:1px solid var(--line); background:var(--card)}
+  .aviso b{display:block; font-size:16px; margin-bottom:2px}
+  .aviso.err{border-color:#5c2230; background:#1c0f14} .aviso.err b{color:var(--err)}
+  .aviso.warn{border-color:#5a4416; background:#1b1608} .aviso.warn b{color:var(--warn)}
+  .aviso.info{border-color:#1f3a4d; background:#0b1620} .aviso.info b{color:var(--acc)}
+  .aviso.ok{border-color:#1e4d33; background:#0b1a12} .aviso.ok b{color:var(--ok)}
+
+  .chip{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; font-size:14px; color:var(--dim)}
+  .chip b{display:block; font-size:16px; color:var(--txt); margin-top:2px}
+  .chip .dot{display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--dim); margin-right:6px}
+  .chip.ok .dot{background:var(--ok)} .chip.warn .dot{background:var(--warn)} .chip.err .dot{background:var(--err)}
+  .estado{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0 0}
+
+  .grande{width:100%; min-height:80px; margin-top:14px; border-radius:18px; border:1px solid #2b4a63;
+    background:linear-gradient(180deg,#123246,#0d2333); color:var(--acc); font-size:21px; font-weight:800;
+    font-family:inherit; cursor:pointer}
+  .grande:active{transform:scale(.98)}
+  .grande:disabled{opacity:.45; color:var(--dim); border-color:var(--line); background:var(--card); cursor:default}
+  .sec{width:100%; min-height:62px; margin-top:10px; border-radius:16px; border:1px solid var(--line);
+    background:var(--card2); color:var(--txt); font-size:18px; font-weight:700; font-family:inherit; cursor:pointer}
+
+  /* ---------- plano ---------- */
+  .panel{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:14px; margin-top:12px}
+  .panel h3{margin:0 0 8px; font-size:17px; color:var(--dim); font-weight:700}
+  #planoCanvas{width:100%; height:230px; display:block; border-radius:12px; background:#0b0d14}
+  .medidas{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px}
+  .medidas .val{background:var(--card2); border-radius:12px; padding:8px 10px}
+  .medidas span{display:block; font-size:13px; color:var(--dim)}
+  .medidas strong{font-size:20px; white-space:nowrap; font-variant-numeric:tabular-nums; font-family:ui-monospace,Menlo,monospace}
+
+  /* ---------- overlay AR ---------- */
+  #arOverlay{position:fixed; inset:0; z-index:500; opacity:0; pointer-events:none}
+  #arOverlay.activo{opacity:1; pointer-events:auto}
+  body.en-ar{overflow:hidden}
+  body.en-ar > *:not(#arOverlay){visibility:hidden}
+  #xrCanvas{position:absolute; inset:0; width:100%; height:100%}
+  #dibujo{position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+  #arHud{position:absolute; left:0; right:0; top:0; padding:14px 14px 0; pointer-events:none}
+  #arHud .caja{background:rgba(6,7,11,.78); border:1px solid var(--line); border-radius:14px;
+    padding:10px 14px; font-size:17px; backdrop-filter:blur(8px)}
+  #arHud b{color:var(--acc)}
+  #arBotones{position:absolute; left:0; right:0; bottom:0; padding:0 14px calc(18px + env(safe-area-inset-bottom));
+    display:flex; gap:10px}
+  #arBotones button{flex:1; min-height:64px; border-radius:16px; border:1px solid var(--line);
+    background:rgba(18,20,28,.9); color:var(--txt); font-size:18px; font-weight:800; font-family:inherit;
+    backdrop-filter:blur(8px)}
+  #arBotones button.principal{background:rgba(18,50,70,.92); border-color:#2b4a63; color:var(--acc)}
+
+  /* ---------- cámara simple ---------- */
+  .stage{position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:20px; overflow:hidden; border:1px solid var(--line)}
+  .stage video{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); display:block}
+  .stage canvas{position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1)}
+  .stage-msg{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+    padding:24px; font-size:18px; color:var(--dim); background:#000}
+  .stage-msg.oculto{display:none}
+  .badge{position:absolute; left:12px; top:12px; font-size:14px; font-weight:700; letter-spacing:.4px; padding:6px 12px;
+    border-radius:999px; background:rgba(6,7,11,.72); border:1px solid var(--line); color:var(--dim); backdrop-filter:blur(6px)}
+  .badge.on{color:#06210f; background:var(--ok); border-color:var(--ok)}
+
+  /* ---------- sensores ---------- */
+  .sensores{display:flex; flex-direction:column; gap:10px}
+  .sensor{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:14px 16px}
+  .sensor .cab{display:flex; align-items:center; justify-content:space-between; gap:10px}
+  .sensor .nom{font-size:18px; font-weight:700}
+  .pill{font-size:13px; font-weight:700; padding:5px 11px; border-radius:999px; background:#20242f; color:var(--dim);
+    border:1px solid var(--line); white-space:nowrap}
+  .pill.ok{background:#0f2a1c; color:var(--ok); border-color:#1e4d33}
+  .pill.warn{background:#2a2109; color:var(--warn); border-color:#54400f}
+  .pill.err{background:#2a0f16; color:var(--err); border-color:#5c2230}
+  .vals{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px}
+  .val{background:var(--card2); border-radius:12px; padding:8px 10px}
+  .val span{display:block; font-size:13px; color:var(--dim)}
+  .val strong{font-size:23px; font-variant-numeric:tabular-nums; font-family:ui-monospace,Menlo,monospace}
+  .sensor .nota{font-size:14px; color:var(--dim); margin-top:8px}
+  .battbar{height:14px; border-radius:8px; background:#20242f; overflow:hidden; margin-top:10px}
+  .battbar i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--acc2),var(--acc)); transition:width .3s}
+  .battbig{font-size:34px; font-weight:800; font-variant-numeric:tabular-nums; margin-top:6px}
+
+  #cursor{position:fixed; left:0; top:0; width:46px; height:46px; margin:-23px 0 0 -23px; border-radius:50%;
+    border:3px solid var(--acc); box-shadow:0 0 18px rgba(77,214,255,.65); pointer-events:none; z-index:9999;
+    opacity:0; transition:opacity .15s, background .1s, border-color .1s; display:flex; align-items:center; justify-content:center}
+  #cursor.vis{opacity:1}
+  #cursor::after{content:""; width:8px; height:8px; border-radius:50%; background:var(--acc)}
+  #cursor.pinch{border-color:var(--err); background:rgba(251,113,133,.28)}
+  footer{margin-top:26px; color:#5f6779; font-size:14px; text-align:center}
+</style>
+</head>
+<body>
+
+<h1>Cuarto 3D y sensores</h1>
+<p class="sub">Arma el plano del cuarto con la cámara. Los sensores van abajo.</p>
+
+<div id="avisos"></div>
+
+<!-- ================= AR ================= -->
+<section id="secAR">
+  <div class="estado">
+    <div class="chip" id="chipAR"><span class="dot"></span>WebXR AR<b>comprobando…</b></div>
+    <div class="chip" id="chipPuntos"><span class="dot"></span>Puntos marcados<b>0</b></div>
+  </div>
+  <button class="grande" id="btnAR" disabled>Entrar al modo AR</button>
+  <p class="sub" id="arAyuda" style="margin-top:10px">Entra, apunta al piso y toca la pantalla para marcar cada esquina del cuarto.</p>
+
+  <div class="panel">
+    <h3>Plano del cuarto</h3>
+    <canvas id="planoCanvas" width="800" height="460"></canvas>
+    <div class="medidas">
+      <div class="val"><span>ancho</span><strong id="mAncho">—</strong></div>
+      <div class="val"><span>largo</span><strong id="mLargo">—</strong></div>
+      <div class="val"><span>área</span><strong id="mArea">—</strong></div>
+    </div>
+    <button class="sec" id="btnBorrar">Borrar puntos</button>
+  </div>
+</section>
+
+<!-- ================= WiFi (después) ================= -->
+<section id="secWifi">
+  <h2>WiFi para ubicar cosas</h2>
+  <div class="panel">
+    <h3>Espacio reservado</h3>
+    <p style="margin:0; color:var(--dim); font-size:16px">
+      Aquí va después la lectura de las redes WiFi del teléfono para ubicar cada cosa sobre el plano del cuarto.
+      Todavía no lee nada.
+    </p>
+    <button class="sec" id="btnWifi" disabled>Leer WiFi (próximamente)</button>
+  </div>
+</section>
+
+<!-- ================= cámara simple (respaldo) ================= -->
+<section id="secCamara" class="oculto">
+  <h2>Vista de cámara</h2>
+  <div class="stage" id="stage">
+    <video id="cam" playsinline autoplay muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="stage-msg" id="stageMsg">Encendiendo la cámara…</div>
+    <div class="badge" id="badgeMano">mano: —</div>
+  </div>
+  <div class="estado">
+    <div class="chip" id="chipCamara"><span class="dot"></span>Cámara<b>—</b></div>
+    <div class="chip" id="chipModelo"><span class="dot"></span>Mano (opcional)<b>apagado</b></div>
+  </div>
+  <button class="sec" id="btnMano">Activar seguimiento de mano</button>
+</section>
+
+<!-- ================= sensores ================= -->
+<section id="secSensores">
+  <h2>Sensores (secundario)</h2>
+  <div class="sensores">
+    <div class="sensor" id="s-accel">
+      <div class="cab"><span class="nom">Acelerómetro</span><span class="pill">esperando permiso</span></div>
+      <div class="vals">
+        <div class="val"><span>x</span><strong>—</strong></div>
+        <div class="val"><span>y</span><strong>—</strong></div>
+        <div class="val"><span>z</span><strong>—</strong></div>
+      </div>
+      <div class="nota">Incluye la gravedad. Unidad: m/s².</div>
+    </div>
+    <div class="sensor" id="s-giro">
+      <div class="cab"><span class="nom">Giroscopio</span><span class="pill">esperando permiso</span></div>
+      <div class="vals">
+        <div class="val"><span>α (giro x)</span><strong>—</strong></div>
+        <div class="val"><span>β (giro y)</span><strong>—</strong></div>
+        <div class="val"><span>γ (giro z)</span><strong>—</strong></div>
+      </div>
+      <div class="nota">Velocidad de giro. Unidad: °/s.</div>
+    </div>
+    <div class="sensor" id="s-orient">
+      <div class="cab"><span class="nom">Orientación</span><span class="pill">esperando permiso</span></div>
+      <div class="vals">
+        <div class="val"><span>α (brújula)</span><strong>—</strong></div>
+        <div class="val"><span>β (inclinación)</span><strong>—</strong></div>
+        <div class="val"><span>γ (giro)</span><strong>—</strong></div>
+      </div>
+      <div class="nota">Grados. Pantalla en <b id="orientPantalla">—</b>.</div>
+    </div>
+    <div class="sensor" id="s-batt">
+      <div class="cab"><span class="nom">Batería</span><span class="pill">consultando</span></div>
+      <div class="battbig" id="battPct">—</div>
+      <div class="battbar"><i id="battFill"></i></div>
+      <div class="nota" id="battNota">—</div>
+    </div>
+  </div>
+  <button class="sec" id="btnSensores">Activar sensores</button>
+</section>
+
+<footer>Experimento de sensores · versión 2</footer>
+
+<!-- ================= overlay AR ================= -->
+<div id="arOverlay">
+  <canvas id="xrCanvas"></canvas>
+  <canvas id="dibujo"></canvas>
+  <div id="arHud"><div class="caja" id="arTexto">Buscando el piso…</div></div>
+  <div id="arBotones">
+    <button id="btnDeshacer">Deshacer</button>
+    <button id="btnTerminar" class="principal">Terminar</button>
+  </div>
+</div>
+
+<div id="cursor" aria-hidden="true"></div>
+
+<script>
+/* ==========================================================
+   Cuarto 3D con WebXR (immersive-ar + hit-test) y sensores
+   ========================================================== */
+const $ = (s) => document.querySelector(s);
+const estado = { ar: "comprobando", puntos: 0, sensores: { accel: "esperando", giro: "esperando", orient: "esperando", batt: "esperando" } };
+window.estadoExperimento = estado;
+
+const avisosVistos = new Set();
+function aviso(tipo, titulo, texto, clave) {
+  const k = clave || titulo;
+  if (avisosVistos.has(k)) return;
+  avisosVistos.add(k);
+  const div = document.createElement("div");
+  div.className = "aviso " + tipo;
+  const b = document.createElement("b");
+  b.textContent = (tipo === "err" ? "⛔ " : tipo === "warn" ? "⚠️ " : tipo === "ok" ? "✅ " : "ℹ️ ") + titulo;
+  const p = document.createElement("span");
+  p.textContent = texto;
+  div.appendChild(b); div.appendChild(p);
+  $("#avisos").appendChild(div);
+}
+function chip(id, clase, texto) {
+  const el = $(id);
+  el.className = "chip " + clase;
+  el.querySelector("b").textContent = texto;
+}
+
+/* ---------------- 1. ¿Hay WebXR AR en este navegador? ---------------- */
+async function comprobarAR() {
+  if (!window.isSecureContext) {
+    estado.ar = "sin-https";
+    chip("#chipAR", "err", "sin HTTPS");
+    aviso("err", "Hace falta HTTPS",
+      "El navegador solo da AR y cámara en páginas https://. Abre el enlace publicado, no el archivo guardado.", "https");
+    return false;
+  }
+  if (!navigator.xr) {
+    estado.ar = "sin-webxr";
+    chip("#chipAR", "err", "no disponible");
+    aviso("err", "Este navegador no tiene WebXR",
+      "Sin WebXR no se puede hacer AR aquí. En Android hace falta Chrome; Safari en iPhone todavía no lo trae.", "sin-webxr");
+    return false;
+  }
+  let ok = false;
+  try {
+    ok = await navigator.xr.isSessionSupported("immersive-ar");
+  } catch (e) {
+    ok = false;
+  }
+  if (!ok) {
+    estado.ar = "sin-sesion";
+    chip("#chipAR", "err", "no disponible");
+    aviso("err", "Este teléfono o navegador no soporta AR web",
+      "Chrome respondió que no puede abrir una sesión de realidad aumentada. Suele faltar «Google Play Services para AR» (ARCore) o el teléfono no está en la lista de compatibles. No lo estoy simulando: sin AR no hay plano 3D.", "sin-sesion");
+    return false;
+  }
+  estado.ar = "disponible";
+  chip("#chipAR", "ok", "disponible");
+  return true;
+}
+
+/* ---------------- 2. Sesión AR: hit-test y puntos en el piso ---------------- */
+const overlay = $("#arOverlay");
+const xrCanvas = $("#xrCanvas");
+const dibujo = $("#dibujo");
+const dctx = dibujo.getContext("2d");
+let sesion = null, refLocal = null, refViewer = null, fuenteHit = null, gl = null;
+let ultimoHit = null;          // {x,y,z} en espacio local
+let poseVista = null;          // matriz de vista de la última vista
+let proyeccion = null;         // matriz de proyección
+const puntos = [];             // [{x,y,z}]
+
+function multiplicar(a, b) { // column-major 4x4
+  const o = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0;
+    for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = s;
+  }
+  return o;
+}
+function invertir(m) { // inversa afín de una matriz de transformación
+  const t = [m[12], m[13], m[14]];
+  const r = [m[0],m[1],m[2], m[4],m[5],m[6], m[8],m[9],m[10]];
+  // trasponer la parte de rotación
+  const rt = [r[0],r[3],r[6], r[1],r[4],r[7], r[2],r[5],r[8]];
+  const tr = [
+    -(rt[0]*t[0] + rt[1]*t[1] + rt[2]*t[2]),
+    -(rt[3]*t[0] + rt[4]*t[1] + rt[5]*t[2]),
+    -(rt[6]*t[0] + rt[7]*t[1] + rt[8]*t[2])
+  ];
+  return [rt[0],rt[1],rt[2],0, rt[3],rt[4],rt[5],0, rt[6],rt[7],rt[8],0, tr[0],tr[1],tr[2],1];
+}
+function proyectar(p, ancho, alto) {
+  if (!poseVista || !proyeccion) return null;
+  const v = [p.x, p.y, p.z, 1];
+  const clip = [0,0,0,0];
+  const m = proyeccion;
+  for (let r = 0; r < 4; r++) clip[r] = m[r]*v[0] + m[4+r]*v[1] + m[8+r]*v[2] + m[12+r]*v[3];
+  if (clip[3] <= 0.001) return null;                 // detrás de la cámara
+  const x = clip[0] / clip[3], y = clip[1] / clip[3];
+  return { x: (x * 0.5 + 0.5) * ancho, y: (-y * 0.5 + 0.5) * alto };
+}
+
+async function entrarAR() {
+  const btn = $("#btnAR");
+  btn.disabled = true;
+  btn.textContent = "Abriendo la cámara…";
+  try {
+    let s;
+    try {
+      s = await navigator.xr.requestSession("immersive-ar", {
+        requiredFeatures: ["hit-test", "dom-overlay"],
+        optionalFeatures: ["local-floor"],
+        domOverlay: { root: overlay }
+      });
+    } catch (e1) {
+      // Algunos navegadores dan hit-test pero no capa de HTML encima.
+      s = await navigator.xr.requestSession("immersive-ar", { requiredFeatures: ["hit-test"] });
+      aviso("warn", "AR sin botones encima",
+        "Esta sesión de AR no deja dibujar la interfaz sobre la cámara: para marcar puntos toca la pantalla y sal con el botón de atrás.", "sin-dom");
+    }
+    sesion = s;
+    sesion.addEventListener("end", terminarAR);
+
+    refViewer = await sesion.requestReferenceSpace("viewer");
+    refLocal = await sesion.requestReferenceSpace("local");
+    fuenteHit = await sesion.requestHitTestSource({ space: refViewer });
+
+    gl = xrCanvas.getContext("webgl", { xrCompatible: true, alpha: true });
+    if (!gl) throw new Error("sin WebGL");
+    await gl.makeXRCompatible();
+    sesion.updateRenderState({ baseLayer: new XRWebGLLayer(sesion, gl) });
+
+    overlay.classList.add("activo");
+    document.body.classList.add("en-ar");
+    $("#arTexto").textContent = "Apunta al piso y toca la pantalla para marcar una esquina.";
+    ajustarDibujo();
+    sesion.addEventListener("select", marcarPunto);
+    sesion.requestAnimationFrame(cuadro);
+    estado.ar = "en-sesion";
+  } catch (e) {
+    estado.ar = "error";
+    chip("#chipAR", "err", "no abrió");
+    aviso("err", "No pude abrir la sesión de AR",
+      "El navegador rechazó la sesión: " + (e && e.message ? e.message : e) + ". Revisa que «Google Play Services para AR» esté instalado y actualizado.", "ar-error");
+    btn.disabled = false;
+    btn.textContent = "Reintentar modo AR";
+  }
+}
+
+function ajustarDibujo() {
+  const w = window.innerWidth, h = window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  xrCanvas.width = Math.round(w * dpr); xrCanvas.height = Math.round(h * dpr);
+  dibujo.width = Math.round(w * dpr); dibujo.height = Math.round(h * dpr);
+  dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function cuadro(t, frame) {
+  if (!sesion) return;
+  sesion.requestAnimationFrame(cuadro);
+
+  const pose = frame.getViewerPose(refLocal);
+  if (pose && pose.views.length) {
+    const vista = pose.views[0];
+    proyeccion = multiplicar(vista.projectionMatrix, invertir(vista.transform.matrix));
+    poseVista = true;
+  }
+  const hits = frame.getHitTestResults(fuenteHit);
+  if (hits.length) {
+    const p = hits[0].getPose(refLocal);
+    if (p) ultimoHit = { x: p.transform.position.x, y: p.transform.position.y, z: p.transform.position.z };
+  } else {
+    ultimoHit = null;
+  }
+  pintarAR();
+}
+
+function pintarAR() {
+  const w = window.innerWidth, h = window.innerHeight;
+  dctx.clearRect(0, 0, w, h);
+
+  // retícula sobre el punto del piso bajo el centro de la pantalla
+  if (ultimoHit) {
+    const s = proyectar(ultimoHit, w, h);
+    if (s) {
+      dctx.beginPath(); dctx.arc(s.x, s.y, 26, 0, Math.PI * 2);
+      dctx.strokeStyle = "rgba(77,214,255,.95)"; dctx.lineWidth = 3; dctx.stroke();
+      dctx.beginPath(); dctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
+      dctx.fillStyle = "#4dd6ff"; dctx.fill();
+    }
+  }
+
+  // puntos ya marcados
+  for (const p of puntos) {
+    const s = proyectar(p, w, h);
+    if (!s) continue;
+    dctx.beginPath(); dctx.arc(s.x, s.y, 12, 0, Math.PI * 2);
+    dctx.fillStyle = "rgba(251,113,133,.9)"; dctx.fill();
+    dctx.strokeStyle = "rgba(255,255,255,.9)"; dctx.lineWidth = 2; dctx.stroke();
+  }
+
+  // perímetro provisional del cuarto
+  const per = envolvente(puntos);
+  if (per.length > 2) {
+    dctx.beginPath();
+    per.forEach((p, i) => {
+      const s = proyectar(p, w, h);
+      if (!s) return;
+      i ? dctx.lineTo(s.x, s.y) : dctx.moveTo(s.x, s.y);
+    });
+    dctx.closePath();
+    dctx.strokeStyle = "rgba(124,92,255,.95)"; dctx.lineWidth = 3; dctx.setLineDash([10, 8]); dctx.stroke();
+    dctx.setLineDash([]);
+  }
+}
+
+function marcarPunto() {
+  if (!ultimoHit) {
+    $("#arTexto").textContent = "No veo el piso todavía. Mueve el teléfono despacio y vuelve a tocar.";
+    return;
+  }
+  puntos.push({ ...ultimoHit });
+  estado.puntos = puntos.length;
+  chip("#chipPuntos", "ok", String(puntos.length));
+  actualizarPlano();
+  $("#arTexto").innerHTML = "Puntos: <b>" + puntos.length + "</b>. Toca otra esquina o pulsa Terminar.";
+}
+
+function terminarAR() {
+  const s = sesion;
+  sesion = null;
+  overlay.classList.remove("activo");
+  document.body.classList.remove("en-ar");
+  if (s) { try { s.end(); } catch (e) {} }
+  fuenteHit = null; ultimoHit = null;
+  estado.ar = "terminada";
+  chip("#chipAR", "ok", "plano guardado");
+  const btn = $("#btnAR");
+  btn.disabled = false;
+  btn.textContent = "Volver a entrar al modo AR";
+  actualizarPlano();
+}
+
+$("#btnAR").addEventListener("click", entrarAR);
+$("#btnTerminar").addEventListener("click", terminarAR);
+$("#btnDeshacer").addEventListener("click", () => {
+  puntos.pop();
+  estado.puntos = puntos.length;
+  chip("#chipPuntos", "ok", String(puntos.length));
+  actualizarPlano();
+});
+
+/* ---------------- 3. Plano en 2D ---------------- */
+function envolvente(pts) {  // cerco convexo (monotone chain) sobre x,z
+  if (pts.length < 3) return pts.slice();
+  const p = pts.map((q) => ({ x: q.x, y: q.z })).sort((a, b) => a.x - b.x || a.y - b.y);
+  const cruz = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const bajo = [], alto = [];
+  for (const q of p) {
+    while (bajo.length >= 2 && cruz(bajo[bajo.length-2], bajo[bajo.length-1], q) <= 0) bajo.pop();
+    bajo.push(q);
+  }
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (alto.length >= 2 && cruz(alto[alto.length-2], alto[alto.length-1], q) <= 0) alto.pop();
+    alto.push(q);
+  }
+  const cerco = bajo.slice(0, -1).concat(alto.slice(0, -1));
+  // devolver en el espacio 3D (y del piso)
+  const y = pts.reduce((s, q) => s + q.y, 0) / pts.length;
+  return cerco.map((q) => ({ x: q.x, y, z: q.y }));
+}
+
+function actualizarPlano() {
+  const c = $("#planoCanvas");
+  const ctx2 = c.getContext("2d");
+  const W = c.width, H = c.height;
+  ctx2.clearRect(0, 0, W, H);
+  ctx2.fillStyle = "#0b0d14"; ctx2.fillRect(0, 0, W, H);
+
+  if (puntos.length === 0) {
+    ctx2.fillStyle = "#5f6779"; ctx2.font = "22px system-ui"; ctx2.textAlign = "center";
+    ctx2.fillText("Todavía no hay puntos", W / 2, H / 2);
+    $("#mAncho").textContent = "—"; $("#mLargo").textContent = "—"; $("#mArea").textContent = "—";
+    return;
+  }
+  const xs = puntos.map((p) => p.x), zs = puntos.map((p) => p.z);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const ancho = Math.max(0.01, maxX - minX), largo = Math.max(0.01, maxZ - minZ);
+  const margen = 46;
+  const esc = Math.min((W - margen * 2) / ancho, (H - margen * 2) / largo);
+  const cx = W / 2, cz = H / 2;
+  const mx = (minX + maxX) / 2, mz = (minZ + maxZ) / 2;
+  const proy = (p) => ({ x: cx + (p.x - mx) * esc, y: cz + (p.z - mz) * esc });
+
+  // retícula
+  ctx2.strokeStyle = "#161a24"; ctx2.lineWidth = 1;
+  for (let i = 0; i < W; i += 40) { ctx2.beginPath(); ctx2.moveTo(i, 0); ctx2.lineTo(i, H); ctx2.stroke(); }
+  for (let i = 0; i < H; i += 40) { ctx2.beginPath(); ctx2.moveTo(0, i); ctx2.lineTo(W, i); ctx2.stroke(); }
+
+  const per = envolvente(puntos);
+  if (per.length > 2) {
+    ctx2.beginPath();
+    per.forEach((p, i) => { const s = proy(p); i ? ctx2.lineTo(s.x, s.y) : ctx2.moveTo(s.x, s.y); });
+    ctx2.closePath();
+    ctx2.fillStyle = "rgba(124,92,255,.18)"; ctx2.fill();
+    ctx2.strokeStyle = "#7c5cff"; ctx2.lineWidth = 4; ctx2.stroke();
+  }
+  puntos.forEach((p, i) => {
+    const s = proy(p);
+    ctx2.beginPath(); ctx2.arc(s.x, s.y, 9, 0, Math.PI * 2);
+    ctx2.fillStyle = "#fb7185"; ctx2.fill();
+    ctx2.fillStyle = "#eef1f8"; ctx2.font = "bold 20px system-ui"; ctx2.textAlign = "center";
+    ctx2.fillText(String(i + 1), s.x, s.y - 16);
+  });
+
+  $("#mAncho").textContent = ancho.toFixed(2) + " m";
+  $("#mLargo").textContent = largo.toFixed(2) + " m";
+  let area = 0;
+  if (per.length > 2) {
+    for (let i = 0; i < per.length; i++) {
+      const a = per[i], b = per[(i + 1) % per.length];
+      area += a.x * b.z - b.x * a.z;
+    }
+    area = Math.abs(area / 2);
+  }
+  $("#mArea").textContent = area.toFixed(2) + " m²";
+}
+$("#btnBorrar").addEventListener("click", () => {
+  puntos.length = 0; estado.puntos = 0; chip("#chipPuntos", "ok", "0"); actualizarPlano();
+});
+
+/* ---------------- 4. WiFi: lugar reservado ---------------- */
+function leerWifi() {
+  // TODO: aquí entra la lectura de redes WiFi (permiso del sistema) para ubicar cosas en el plano.
+  return [];
+}
+window.wifiHook = { leerWifi, puntos, actualizarPlano };
+
+/* ---------------- 5. Sensores ---------------- */
+const ES_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const ES_ANDROID = /Android/i.test(navigator.userAgent);
+function dondeSeActiva() {
+  if (ES_IOS) return "En iPhone: Ajustes → Safari → Movimiento y orientación, y recarga la página.";
+  if (ES_ANDROID) return "En Android: toca el candado junto a la dirección → Permisos → Movimiento y orientación, y recarga la página.";
+  return "Este navegador no dio permiso de sensores. En computadora no existen; en el teléfono revisa los permisos del sitio.";
+}
+const sAccel = $("#s-accel"), sGiro = $("#s-giro"), sOrient = $("#s-orient"), sBatt = $("#s-batt");
+function pill(el, clase, texto) { const p = el.querySelector(".pill"); p.className = "pill " + clase; p.textContent = texto; }
+function ponerVals(el, valores) {
+  const fuertes = el.querySelectorAll(".val strong");
+  valores.forEach((v, i) => {
+    if (fuertes[i]) fuertes[i].textContent = (typeof v === "number" && isFinite(v)) ? v.toFixed(2) : (v == null ? "—" : String(v));
+  });
+}
+let movimientoVisto = false, orientVisto = false;
+
+async function pedirSensores() {
+  if (!window.isSecureContext) aviso("warn", "Sensores sin HTTPS", "Los sensores solo funcionan en páginas https://.", "sens-https");
+  if (typeof DeviceMotionEvent === "undefined" && typeof DeviceOrientationEvent === "undefined") {
+    pill(sAccel, "err", "no disponible"); pill(sGiro, "err", "no disponible"); pill(sOrient, "err", "no disponible");
+    estado.sensores.accel = estado.sensores.giro = estado.sensores.orient = "no-disponible";
+    aviso("err", "Sin sensores de movimiento", "Este navegador no expone acelerómetro, giroscopio ni orientación.", "sinmov");
+    consultarBateria();
+    return;
+  }
+  let permisoMov = "no-requiere", permisoOri = "no-requiere";
+  if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+    try { permisoMov = await DeviceMotionEvent.requestPermission(); }
+    catch (e) { permisoMov = "error"; aviso("warn", "Permiso de movimiento", "El navegador no dejó pedirlo: " + (e && e.message ? e.message : e), "perm-mov-err"); }
+  }
+  if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+    try { permisoOri = await DeviceOrientationEvent.requestPermission(); }
+    catch (e) { permisoOri = "error"; aviso("warn", "Permiso de orientación", "El navegador no dejó pedirlo: " + (e && e.message ? e.message : e), "perm-ori-err"); }
+  }
+  if (permisoMov === "denied") {
+    pill(sAccel, "err", "permiso denegado"); pill(sGiro, "err", "permiso denegado");
+    estado.sensores.accel = estado.sensores.giro = "denegado";
+    aviso("err", "Permiso de movimiento denegado", dondeSeActiva(), "mov-denegado");
+  }
+  if (permisoOri === "denied") {
+    pill(sOrient, "err", "permiso denegado"); estado.sensores.orient = "denegado";
+    aviso("err", "Permiso de orientación denegado", dondeSeActiva(), "ori-denegado");
+  }
+  if (permisoMov !== "denied") {
+    window.addEventListener("devicemotion", alMover);
+    pill(sAccel, "warn", "esperando datos…"); pill(sGiro, "warn", "esperando datos…");
+    estado.sensores.accel = estado.sensores.giro = "esperando";
+  }
+  if (permisoOri !== "denied") {
+    window.addEventListener("deviceorientation", alOrientar);
+    pill(sOrient, "warn", "esperando datos…"); estado.sensores.orient = "esperando";
+  }
+  setTimeout(() => {
+    if (!movimientoVisto && permisoMov !== "denied") {
+      pill(sAccel, "err", "no disponible"); pill(sGiro, "err", "no disponible");
+      estado.sensores.accel = estado.sensores.giro = "no-disponible";
+      aviso("warn", "Sin acelerómetro ni giroscopio", "El navegador no entregó datos de movimiento. En computadora es normal; en el teléfono revisa el permiso.", "sinmov-datos");
+    }
+    if (!orientVisto && permisoOri !== "denied") {
+      pill(sOrient, "err", "no disponible"); estado.sensores.orient = "no-disponible";
+      aviso("warn", "Sin orientación", "El navegador no entregó datos de orientación en este dispositivo.", "sinori-datos");
+    }
+  }, 2500);
+  consultarBateria();
+  const b = $("#btnSensores");
+  b.textContent = (permisoMov === "denied" || permisoOri === "denied") ? "Reintentar permiso de sensores" : "Sensores activados ✓";
+}
+function alMover(ev) {
+  const a = ev.accelerationIncludingGravity || ev.acceleration;
+  const r = ev.rotationRate;
+  if (a && (a.x != null || a.y != null || a.z != null)) {
+    if (!movimientoVisto) { movimientoVisto = true; pill(sAccel, "ok", "activo"); estado.sensores.accel = "activo"; }
+    ponerVals(sAccel, [a.x, a.y, a.z]);
+  }
+  if (r && (r.alpha != null || r.beta != null || r.gamma != null)) {
+    if (estado.sensores.giro !== "activo") { pill(sGiro, "ok", "activo"); estado.sensores.giro = "activo"; }
+    ponerVals(sGiro, [r.alpha, r.beta, r.gamma]);
+  } else if (movimientoVisto && estado.sensores.giro === "esperando") {
+    pill(sGiro, "err", "no disponible"); estado.sensores.giro = "no-disponible";
+  }
+}
+function alOrientar(ev) {
+  if (ev.alpha == null && ev.beta == null && ev.gamma == null) {
+    if (estado.sensores.orient === "esperando") { pill(sOrient, "err", "no disponible"); estado.sensores.orient = "no-disponible"; }
+    return;
+  }
+  if (!orientVisto) { orientVisto = true; pill(sOrient, "ok", "activo"); estado.sensores.orient = "activo"; }
+  ponerVals(sOrient, [ev.alpha, ev.beta, ev.gamma]);
+}
+async function consultarBateria() {
+  if (!navigator.getBattery) {
+    pill(sBatt, "err", "no disponible"); estado.sensores.batt = "no-disponible";
+    $("#battNota").textContent = "Este navegador no expone la batería (normal en Firefox y en iPhone).";
+    return;
+  }
+  try {
+    const b = await navigator.getBattery();
+    const pintar = () => {
+      const pct = Math.round(b.level * 100);
+      $("#battPct").textContent = pct + "%";
+      $("#battFill").style.width = pct + "%";
+      $("#battNota").textContent = b.charging ? "Cargando" : "Sin cargar";
+      pill(sBatt, "ok", b.charging ? "cargando" : "activa");
+      estado.sensores.batt = "activo";
+    };
+    pintar();
+    b.addEventListener("levelchange", pintar);
+    b.addEventListener("chargingchange", pintar);
+  } catch (e) {
+    pill(sBatt, "err", "no disponible"); estado.sensores.batt = "no-disponible";
+    $("#battNota").textContent = "El navegador no dio acceso a la batería.";
+  }
+}
+$("#btnSensores").addEventListener("click", pedirSensores);
+function pintarOrientacionPantalla() {
+  const t = (screen.orientation && screen.orientation.type) ? screen.orientation.type : "";
+  const mapa = { "portrait-primary": "vertical", "portrait-secondary": "vertical (al revés)",
+    "landscape-primary": "horizontal", "landscape-secondary": "horizontal (al revés)" };
+  $("#orientPantalla").textContent = mapa[t] || t || "—";
+}
+pintarOrientacionPantalla();
+if (screen.orientation) screen.orientation.addEventListener("change", pintarOrientacionPantalla);
+
+/* ---------------- 6. Cámara simple (respaldo, con mano opcional) ---------------- */
+const cam = $("#cam"), capa = $("#overlay"), ctx2d = capa.getContext("2d");
+const cursor = $("#cursor"), stageMsg = $("#stageMsg"), badgeMano = $("#badgeMano");
+const BUNDLE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const WASM_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODELO = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const CONEXIONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+                    [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+let landmarker = null, bucleMano = 0, ultimoTiempo = -1;
+
+function mensajeCamara(e) {
+  const n = (e && e.name) || "";
+  if (n === "NotAllowedError" || n === "SecurityError") return "Diste permiso denegado o el navegador lo bloqueó. Permite la cámara y recarga la página.";
+  if (n === "NotFoundError" || n === "OverconstrainedError") return "El navegador no encontró ninguna cámara en este dispositivo.";
+  if (n === "NotReadableError") return "La cámara está ocupada por otra aplicación. Ciérrala y recarga.";
+  return "No pude abrir la cámara" + (n ? " (" + n + ")" : "") + (e && e.message ? ": " + e.message : ".");
+}
+
+async function iniciarCamara() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    chip("#chipCamara", "err", "no disponible");
+    stageMsg.textContent = "Este navegador no da acceso a la cámara.";
+    aviso("err", "Cámara no disponible", "Este navegador no tiene acceso a la cámara desde la web.", "nocam");
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    cam.srcObject = stream;
+    await cam.play().catch(() => {});
+    const aj = stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings() : {};
+    chip("#chipCamara", "ok", "activa" + (aj.width ? " · " + aj.width + "×" + aj.height : ""));
+    stageMsg.classList.add("oculto");
+    const fijar = () => { capa.width = cam.videoWidth; capa.height = cam.videoHeight; };
+    if (cam.videoWidth) fijar();
+    cam.addEventListener("loadedmetadata", fijar);
+  } catch (e) {
+    chip("#chipCamara", "err", "error");
+    stageMsg.textContent = mensajeCamara(e);
+    aviso("err", "No pude abrir la cámara", mensajeCamara(e), "cam");
+  }
+}
+
+async function activarMano() {
+  const btn = $("#btnMano");
+  btn.disabled = true;
+  btn.textContent = "Cargando modelo…";
+  try {
+    const vision = await import(BUNDLE);
+    const fileset = await vision.FilesetResolver.forVisionTasks(WASM_CDN);
+    const opciones = (delegate) => ({
+      baseOptions: { modelAssetPath: MODELO, delegate },
+      runningMode: "VIDEO", numHands: 1,
+      minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5
+    });
+    try { landmarker = await vision.HandLandmarker.createFromOptions(fileset, opciones("GPU")); }
+    catch (e) { landmarker = await vision.HandLandmarker.createFromOptions(fileset, opciones("CPU")); }
+    chip("#chipModelo", "ok", "cargado");
+    btn.textContent = "Seguimiento de mano activo";
+    arrancarMano();
+  } catch (e) {
+    chip("#chipModelo", "err", "error");
+    btn.disabled = false;
+    btn.textContent = "Reintentar seguimiento de mano";
+    aviso("err", "No cargué el modelo de mano", "Falló MediaPipe desde el CDN: " + (e && e.message ? e.message : e) + ".", "modelo");
+  }
+}
+
+function arrancarMano() {
+  if (bucleMano) return;
+  let cx = 0, cy = 0, visible = false, pinzando = false, ultimoClic = 0;
+  const paso = () => {
+    bucleMano = requestAnimationFrame(paso);
+    if (!landmarker || cam.readyState < 2 || cam.currentTime === ultimoTiempo) return;
+    ultimoTiempo = cam.currentTime;
+    let res = null;
+    try { res = landmarker.detectForVideo(cam, performance.now()); } catch (e) { return; }
+    const pts = (res.landmarks && res.landmarks[0]) ? res.landmarks[0] : null;
+    const W = capa.width, H = capa.height;
+    ctx2d.clearRect(0, 0, W, H);
+    if (!pts) {
+      badgeMano.className = "badge"; badgeMano.textContent = "mano: —";
+      cursor.classList.remove("vis"); visible = false;
+      return;
+    }
+    badgeMano.className = "badge on"; badgeMano.textContent = "mano: detectada";
+    const esc = Math.max(2, W / 320);
+    ctx2d.lineWidth = esc * 1.6; ctx2d.strokeStyle = "rgba(77,214,255,.95)";
+    ctx2d.beginPath();
+    for (const [a, b] of CONEXIONES) {
+      ctx2d.moveTo(pts[a].x * W, pts[a].y * H);
+      ctx2d.lineTo(pts[b].x * W, pts[b].y * H);
+    }
+    ctx2d.stroke();
+    for (let i = 0; i < pts.length; i++) {
+      const punta = (i === 4 || i === 8);
+      ctx2d.beginPath(); ctx2d.arc(pts[i].x * W, pts[i].y * H, esc * (punta ? 2.6 : 1.8), 0, Math.PI * 2);
+      ctx2d.fillStyle = punta ? "#fb7185" : "#eef1f8"; ctx2d.fill();
+    }
+    const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+    const muneca = pts[0];
+    const extendido = d(pts[8], muneca) > d(pts[6], muneca) * 1.08;
+    const pinza = d(pts[4], pts[8]) / Math.max(0.0001, d(muneca, pts[9]));
+    if (extendido) {
+      const tx = (1 - pts[8].x) * window.innerWidth, ty = pts[8].y * window.innerHeight;
+      if (!visible) { cx = tx; cy = ty; } else { cx += (tx - cx) * 0.45; cy += (ty - cy) * 0.45; }
+      cursor.style.transform = "translate3d(" + cx.toFixed(1) + "px," + cy.toFixed(1) + "px,0)";
+      if (!visible) { cursor.classList.add("vis"); visible = true; }
+    } else if (visible) { cursor.classList.remove("vis"); visible = false; }
+    if (pinza < 0.42) {
+      if (!pinzando) {
+        pinzando = true; cursor.classList.add("pinch");
+        const ahora = performance.now();
+        if (ahora - ultimoClic > 650) {
+          ultimoClic = ahora;
+          const el = document.elementFromPoint(cx, cy);
+          const obj = el && el.closest("button, a, [data-clic]");
+          if (obj) obj.click();
+        }
+      }
+    } else if (pinza > 0.6 && pinzando) { pinzando = false; cursor.classList.remove("pinch"); }
+  };
+  bucleMano = requestAnimationFrame(paso);
+}
+$("#btnMano").addEventListener("click", activarMano);
+
+/* ---------------- arranque ---------------- */
+(async () => {
+  const hayAR = await comprobarAR();
+  if (hayAR) {
+    $("#secCamara").classList.add("oculto");
+    $("#btnAR").disabled = false;
+    aviso("ok", "AR disponible", "Este navegador puede abrir la cámara en modo AR. Entra y marca las esquinas del cuarto.", "ar-ok");
+  } else {
+    $("#btnAR").disabled = true;
+    $("#secCamara").classList.remove("oculto");
+    iniciarCamara();
+  }
+  consultarBateria();
+  window.addEventListener("resize", () => { if (sesion) ajustarDibujo(); });
+  window.addEventListener("error", (e) => aviso("err", "Error en la página", String(e.message || e.error || "desconocido"), "err-" + e.message));
+  window.addEventListener("unhandledrejection", (e) => aviso("err", "Error en la página", String((e.reason && e.reason.message) || e.reason || "desconocido"), "rej-" + String(e.reason)));
+})();
+</script>
+</body>
+</html>
